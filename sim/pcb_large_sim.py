@@ -332,7 +332,13 @@ gnd = CSX.AddMetal('GND')
 # Top grounds
 top_gnd_poly = gnd.AddPolyhedronReader(os.path.join(currDir, 'top_gnd.stl'), priority=999)
 top_gnd_poly.ReadFile()
+<<<<<<< HEAD
 top_gnd_poly.AddTransform('Scale', [1000, -1000, 1000])
+=======
+top_gnd_poly.AddTransform('Scale', [1000, -1000, 1000]) #mm to um, y is inverted in kicad
+# STL copper already sits at z = 0.51-0.545 mm (top of substrate), so only
+# lift by air_spacing -- same as middle_trace.stl
+>>>>>>> 7f86560 (claude found an error)
 top_gnd_poly.AddTransform('Translate', [0, 0, air_spacing])
 
 

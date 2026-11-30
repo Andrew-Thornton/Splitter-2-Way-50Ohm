@@ -101,8 +101,10 @@ num_resistors = 3
 #2512 resistor pad boundaries
 res_pad_width  = 1225   # um
 res_pad_height = 3350   # um
-res_left_x     = [20037.5, 47037.5, 47037.5] 
-res_right_x    = [25962.5, 52962.5, 52962.5]
+res_height     = 550    # um, 2512 body height; the resistor box top snaps to the nearest z line
+# pad centres = KiCad R1 (23.05, 20), R2 (50, 10), R3 (50, 30) -/+ 2962.5 um
+res_left_x     = [20087.5, 47037.5, 47037.5]
+res_right_x    = [26012.5, 52962.5, 52962.5]
 res_y          = [20000.0, 10000, 30000]
 
 mesh.AddLine('x', [
@@ -159,44 +161,27 @@ mesh.SmoothMeshLines('y', resolution, ratio=1.3)
 # mesh.SmoothMeshLines('z', resolution)
 
 # Z mesh
-# Z mesh
+# openEMS does not snap metal or excitation boxes to the mesh, so every z
+# where a zero-thickness box sits (bottom ground 7000, top copper 7510) must
+# be a mesh line.
 z_bottom = 0
 z_substrate_start = air_spacing
 z_substrate_end = air_spacing + PCB_THICKNESS
 z_top = 2*air_spacing + PCB_THICKNESS
 
-# Bottom air
-z_lines_bottom = np.arange(
-    z_bottom,
-    z_substrate_start,
-    1000
-)
+# Substrate: evenly spaced ~20 um cells (arange stopped at 7500, leaving a
+# 10 um cell at the top that set the timestep)
+substrate_cells = round(PCB_THICKNESS / 20)
+mesh.AddLine('z', np.linspace(z_substrate_start, z_substrate_end, substrate_cells + 1))
 
-# Substrate
-z_lines_substrate = np.arange(
-    z_substrate_start,
-    z_substrate_end,
-    20
-)
-
-# Top air
-z_lines_top = np.arange(
-    z_substrate_end,
-    z_top,
-    1000
-)
-
-# Make sure important boundaries are included
-z_lines = np.unique(np.concatenate([
-    z_lines_bottom,
-    [z_substrate_start],
-    z_lines_substrate,
-    [z_substrate_end],
-    z_lines_top,
-    [z_top]
-]))
-
-mesh.AddLine('z', z_lines)
+# Air: grow cells by 1.4x away from the copper (28 um ... 811 um) instead of
+# jumping straight to 1 mm, so the fields above the CPW gaps are resolved
+z_grade = np.cumsum(20 * 1.4**np.arange(1, 12))
+mesh.AddLine('z', z_substrate_end + z_grade)    # up from the top copper
+mesh.AddLine('z', z_substrate_start - z_grade)  # down from the bottom ground
+mesh.AddLine('z', [z_bottom, z_top])
+mesh.SmoothMeshLines('z', 1000, ratio=1.4)
+print(f"z lines near the top copper: {np.round([z for z in mesh.GetLines('z') if z_substrate_end - 60 <= z <= z_substrate_end + 1500])}")
 
 
 
@@ -220,8 +205,10 @@ substrate.AddBox(start, stop)
 cpw_port_metal = CSX.AddMetal('CPW_PORT')
 CPW_port_length = 2000 # 2mm
 PORT_SHIFT = 500 # um
-portstart = [               0 + PORT_SHIFT, PCB_WIDTH/2 - trace_width/2, air_spacing+PCB_THICKNESS + 35]
-portstop  = [CPW_port_length + PORT_SHIFT,  PCB_WIDTH/2 + trace_width/2, air_spacing+PCB_THICKNESS + 35]
+# Port must sit on a z mesh line (air_spacing+PCB_THICKNESS), like ports 2/3.
+# At +35 um it was between lines and openEMS dropped the excitation.
+portstart = [               0 + PORT_SHIFT, PCB_WIDTH/2 - trace_width/2, air_spacing+PCB_THICKNESS]
+portstop  = [CPW_port_length + PORT_SHIFT,  PCB_WIDTH/2 + trace_width/2, air_spacing+PCB_THICKNESS]
 print(f'port1_start = {portstart}')
 print(f'port1_stop  = {portstop}')
 port1 = CPWPort(CSX, 1, cpw_port_metal, portstart, portstop, 'x', 'z', CPW_gap,
@@ -309,18 +296,19 @@ for i in range(num_resistors):
         priority=999
     )
 
-    # # 16-ohm lumped element across the gap
+    # 16-ohm lumped element across the gap between the pads' inner edges.
+    # openEMS makes every x-edge inside this box resistive, overriding any
+    # metal there, so it must not overlap the pads, traces or ground.
     resistor = CSX.AddLumpedElement(
         f"RESISTOR_{i}_16R",
         ny=0,
         R=resistor_R
     )
-    res_height = 550
     resistor.AddBox(
-        [res_left_x[i],
+        [res_left_x[i] + res_pad_width/2,
         res_y[i] - res_pad_height/2,
         res_z],
-        [res_right_x[i],
+        [res_right_x[i] - res_pad_width/2,
         res_y[i] + res_pad_height/2,
         res_z+res_height],
         priority=1000
@@ -336,6 +324,13 @@ top_gnd_poly.AddTransform('Scale', [1000, -1000, 1000]) #mm to um, y is inverted
 # STL copper already sits at z = 0.51-0.545 mm (top of substrate), so only
 # lift by air_spacing -- same as middle_trace.stl
 top_gnd_poly.AddTransform('Translate', [0, 0, air_spacing])
+
+# Top ground under a resistor body shorts the middle of the lumped resistor to
+# ground. Keep the pour out with a rule area in KiCad, then re-export the STL.
+for i in range(num_resistors):
+    res_centre = [(res_left_x[i] + res_right_x[i])/2, res_y[i], res_z]
+    if top_gnd_poly.IsInside(res_centre):
+        print(f'WARNING: top ground under resistor {i} at {res_centre} -- it shorts the resistor to ground')
 
 
 # Bottom ground

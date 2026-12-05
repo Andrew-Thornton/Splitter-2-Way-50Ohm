@@ -79,9 +79,10 @@ Part of the sim model is imported from KiCad and part is hard-coded. After any l
 - The sim's drawing unit is µm. KiCad and its exports use mm.
 - KiCad's origin is the board's top-left corner, with y pointing down. The drill file and STLs store y as negative. The sim negates y back (STL scale `[1000, -1000, 1000]`; drill `y_sim = -y_mm * 1000`). As a result, sim (x, y) in µm equals KiCad (x, y) in mm × 1000.
 - In z, bottom air runs from 0 to 7000 µm (`air_spacing`) and the substrate from 7000 to 7510 µm. The top copper surface is at 7510 µm.
+- The domain has `air_spacing` (7 mm) of air beyond the board on every side, with MUR absorbing boundaries on all six faces. Don't switch to `PML_8` without adding more air: its 8 cells would reach to within ~1 mm of the copper in z.
 - Box conductors (ports, traces, pads, bottom ground) are zero-thickness sheets.
 - openEMS does not snap metal or excitation boxes to the mesh. A zero-thickness box only exists in the sim if it sits exactly on a mesh line, so keep them at z = 7000 µm (bottom ground) or 7510 µm (top copper). Lumped elements and probes do snap to the nearest line.
-- openEMS makes every x-edge inside a lumped resistor box resistive, overriding any metal there. Keep each resistor box in the gap between its pads, and keep the top ground out of that gap with a no-pour rule area in KiCad. The script prints a `WARNING` when ground sits under a resistor.
+- openEMS makes every x-edge inside a lumped resistor box resistive, overriding any metal there, and sets the box's total resistance between its two ends. Each resistor box runs from pad centre to pad centre, so the inner half of each pad is part of the resistor. Keep the top ground out from under the resistor with a no-pour rule area in KiCad. The script prints a `WARNING` when ground sits under a resistor.
 - The STLs are 35 µm solids exported at z = 0.51–0.545 mm, which is already the top of the substrate. Translate them by `air_spacing` only. Check placement with `stl_dimensions.py`, or with AppCSXCAD via `--plot`.
 
 ## Conventions

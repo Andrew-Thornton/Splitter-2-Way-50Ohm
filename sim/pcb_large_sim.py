@@ -78,7 +78,10 @@ feed_R = 50  # lumped port termination resistance
 ### Setup FDTD parameters & excitation
 FDTD = openEMS(EndCriteria=1e-4)
 FDTD.SetGaussExcite(f_max/2, f_max/2)
-FDTD.SetBoundaryCond(['PMC']*6)
+# MUR absorbing boundaries on all sides, air_spacing away from the board, so
+# radiated energy leaves the domain instead of bouncing around a closed PMC box.
+# (PML_8 would eat the outer 8 cells, which in z reach to within ~1 mm of the copper.)
+FDTD.SetBoundaryCond(['MUR']*6)
 
 ### Setup CSXCAD geometry & mesh
 CSX = ContinuousStructure()
@@ -153,6 +156,9 @@ mesh.AddLine('y', 30000 - trace_width/2 - CPW_gap + third_mesh)
 mesh.SmoothMeshLines('y', edge_res*1.5, ratio=1.5)
 print(f'resolution = {resolution}')
 resolution = C0 / (f_max * np.sqrt(substrate_epr)) / unit / 30
+# air beyond the board edges in y (same margin as x), added after the 60 um
+# smoothing so these cells grade up to `resolution` instead of staying at 60 um
+mesh.AddLine('y', [-air_spacing, PCB_WIDTH + air_spacing])
 mesh.SmoothMeshLines('y', resolution, ratio=1.3)
 
 # z-mesh: fine inside substrate, coarse in air
@@ -296,19 +302,22 @@ for i in range(num_resistors):
         priority=999
     )
 
-    # 16-ohm lumped element across the gap between the pads' inner edges.
-    # openEMS makes every x-edge inside this box resistive, overriding any
-    # metal there, so it must not overlap the pads, traces or ground.
+    # 16-ohm lumped element from pad centre to pad centre. openEMS spreads the
+    # 16 ohm over the whole box, overriding the metal of the inner half of each
+    # pad, so it must not overlap the ground.
+    # caps=True (the CSXCAD default) puts a PEC plate on each end face of the
+    # box (pad height x body height), standing in for the 2512's terminations.
     resistor = CSX.AddLumpedElement(
         f"RESISTOR_{i}_16R",
         ny=0,
+        caps=True,
         R=resistor_R
     )
     resistor.AddBox(
-        [res_left_x[i] + res_pad_width/2,
+        [res_left_x[i],
         res_y[i] - res_pad_height/2,
         res_z],
-        [res_right_x[i] - res_pad_width/2,
+        [res_right_x[i],
         res_y[i] + res_pad_height/2,
         res_z+res_height],
         priority=1000

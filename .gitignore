@@ -3,3 +3,5 @@ venv/
 *.kicad_prl
 *.lck
 *-backups/
+.vscode/
+compare/

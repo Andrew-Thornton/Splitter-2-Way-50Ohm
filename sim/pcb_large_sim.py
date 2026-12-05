@@ -27,6 +27,11 @@ from math import floor
 parser = argparse.ArgumentParser(description='CPW line simulation')
 parser.add_argument('--plot', action='store_true',
                      help='Open the AppCSXCAD geometry viewer and show the S-parameter plot window')
+parser.add_argument('--threads', type=int, default=0,
+                     help='Number of FDTD engine threads. 0 (default) lets openEMS search for the fastest count')
+parser.add_argument('--oversampling', type=int, default=4,
+                     help='Time-domain samples per Nyquist interval for the E-field dumps and port probes '
+                          '(openEMS default 4). Higher = more ParaView frames and more disk space')
 args = parser.parse_args()
 
 from CSXCAD  import ContinuousStructure
@@ -76,7 +81,10 @@ air_spacing         = 7000
 feed_R = 50  # lumped port termination resistance
 
 ### Setup FDTD parameters & excitation
-FDTD = openEMS(EndCriteria=1e-4)
+# OverSampling sets how often time-domain dumps/probes are written:
+# every Nyquist/OverSampling timesteps
+FDTD = openEMS(EndCriteria=1e-4, OverSampling=args.oversampling)
+print(f'Time-domain oversampling: {args.oversampling}x Nyquist')
 FDTD.SetGaussExcite(f_max/2, f_max/2)
 # MUR absorbing boundaries on all sides, air_spacing away from the board, so
 # radiated energy leaves the domain instead of bouncing around a closed PMC box.
@@ -526,7 +534,8 @@ run_sim = 1
 if run_sim == 1:
     ### Run the simulation
     print(f'Current working directory before FDTD.Run: {pathlib.Path.cwd()}')
-    FDTD.Run(Sim_Path, cleanup=True)
+    print(f'Engine threads: {args.threads if args.threads > 0 else "auto"}')
+    FDTD.Run(Sim_Path, cleanup=True, numThreads=args.threads)
     # Note: FDTD.Run() is known to os.chdir() into Sim_Path internally and
     # not restore the original cwd afterward. Printing it here makes that
     # visible instead of silently breaking any "./relative" paths below.

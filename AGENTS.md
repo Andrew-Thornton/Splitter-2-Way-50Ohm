@@ -42,6 +42,8 @@ source venv/bin/activate
 cd sim                              # required, see below
 python ./pcb_large_sim.py           # headless; same as CI
 python ./pcb_large_sim.py --plot    # also opens AppCSXCAD and a matplotlib window (needs a display)
+python ./pcb_large_sim.py --threads 7   # fix the engine thread count; default 0 = openEMS searches for the fastest
+python ./pcb_large_sim.py --oversampling 20   # 5x more E-field frames for ParaView than the default 4 (5x the disk)
 ```
 
 - **Run from `sim/`.** Output paths are anchored to the script's directory, but the STL files are loaded via `os.getcwd()`. Started from any other directory, the script can't find them.
